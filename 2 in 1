@@ -1,0 +1,204 @@
+-- SERVICES
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+
+local LocalPlayer = Players.LocalPlayer
+
+--------------------------------------------------
+-- SETTINGS
+--------------------------------------------------
+-- Aimbot
+local aimEnabled = false
+local aimKey = Enum.KeyCode.H
+local targetPartName = "Head"
+local smoothness = 0.25
+
+-- FOV
+local FOVRadius = 150
+local FOVColor = Color3.fromRGB(0, 255, 0)
+local FOVThickness = 2
+
+-- Highlights
+local highlightsEnabled = true
+local highlightKey = Enum.KeyCode.E
+
+--------------------------------------------------
+-- GUI
+--------------------------------------------------
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "CheatGUI"
+screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+-- AIM STATUS BOX
+local aimBox = Instance.new("Frame")
+aimBox.Size = UDim2.new(0, 120, 0, 40)
+aimBox.Position = UDim2.new(0, 20, 0, 20)
+aimBox.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+aimBox.BorderSizePixel = 0
+aimBox.Parent = screenGui
+
+local aimCorner = Instance.new("UICorner")
+aimCorner.CornerRadius = UDim.new(0, 12)
+aimCorner.Parent = aimBox
+
+local aimText = Instance.new("TextLabel")
+aimText.Size = UDim2.new(1, 0, 1, 0)
+aimText.BackgroundTransparency = 1
+aimText.TextColor3 = Color3.fromRGB(255, 255, 255)
+aimText.TextScaled = true
+aimText.Font = Enum.Font.GothamBold
+aimText.Text = "Aim Lock: OFF"
+aimText.Parent = aimBox
+
+-- HIGHLIGHT STATUS BOX
+local hlBox = Instance.new("Frame")
+hlBox.Size = UDim2.new(0, 120, 0, 40)
+hlBox.Position = UDim2.new(0, 20, 0, 75)
+hlBox.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+hlBox.BorderSizePixel = 0
+hlBox.Parent = screenGui
+
+local hlCorner = Instance.new("UICorner")
+hlCorner.CornerRadius = UDim.new(0, 12)
+hlCorner.Parent = hlBox
+
+local hlText = Instance.new("TextLabel")
+hlText.Size = UDim2.new(1, 0, 1, 0)
+hlText.BackgroundTransparency = 1
+hlText.TextColor3 = Color3.fromRGB(255, 255, 255)
+hlText.TextScaled = true
+hlText.Font = Enum.Font.GothamBold
+hlText.Text = "Highlight ON"
+hlText.Parent = hlBox
+
+--------------------------------------------------
+-- FOV CIRCLE (requires exploit environment)
+--------------------------------------------------
+local fovCircle = Drawing.new("Circle")
+fovCircle.Color = FOVColor
+fovCircle.Radius = FOVRadius
+fovCircle.Thickness = FOVThickness
+fovCircle.Filled = false
+fovCircle.Visible = true
+fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+--------------------------------------------------
+-- INPUT HANDLING
+--------------------------------------------------
+UIS.InputBegan:Connect(function(input, gp)
+	if gp then return end
+
+	-- Toggle Aim
+	if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == aimKey then
+		aimEnabled = not aimEnabled
+		aimText.Text = aimEnabled and "Aim Lock: ON" or "Aim Lock: OFF"
+	end
+
+	-- Toggle Highlights
+	if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == highlightKey then
+		highlightsEnabled = not highlightsEnabled
+		hlText.Text = highlightsEnabled and "Highlight ON" or "Highlight OFF"
+
+		-- Toggle existing highlights
+		for _, player in pairs(Players:GetPlayers()) do
+			if player ~= LocalPlayer and player.Character then
+				local hl = player.Character:FindFirstChild("PlayerHighlight")
+				if hl then
+					hl.Enabled = highlightsEnabled
+				end
+			end
+		end
+	end
+end)
+
+--------------------------------------------------
+-- HIGHLIGHT FUNCTION
+--------------------------------------------------
+local function addHighlight(character, player)
+	if player.Team == LocalPlayer.Team then return end -- enemy-only
+	if character:FindFirstChild("PlayerHighlight") then return end
+
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "PlayerHighlight"
+	highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+	highlight.FillTransparency = 0.5
+	highlight.OutlineTransparency = 0
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Enabled = highlightsEnabled
+	highlight.Parent = character
+
+	local hue = 0
+	RunService.RenderStepped:Connect(function()
+		if not highlight or not highlight.Parent then return end
+		if highlightsEnabled then
+			hue = (hue + 0.1) % 360
+			highlight.FillColor = Color3.fromHSV(hue/360, 1, 1)
+		end
+	end)
+end
+
+-- Connect to players
+local function onPlayerAdded(player)
+	if player == LocalPlayer then return end
+	player.CharacterAdded:Connect(function(char)
+		addHighlight(char, player)
+	end)
+	if player.Character then
+		addHighlight(player.Character, player)
+	end
+end
+
+for _, player in pairs(Players:GetPlayers()) do
+	onPlayerAdded(player)
+end
+Players.PlayerAdded:Connect(onPlayerAdded)
+
+--------------------------------------------------
+-- TARGETING FUNCTION (Enemy-Only)
+--------------------------------------------------
+local function getClosestTarget()
+	local closestPlayer
+	local shortest = FOVRadius
+	local mousePos = UIS:GetMouseLocation()
+
+	for _, player in pairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer
+			and player.Character
+			and player.Character:FindFirstChild(targetPartName)
+			and player.Team ~= LocalPlayer.Team then
+
+			local part = player.Character[targetPartName]
+			local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+			if onScreen then
+				local dist = (Vector2.new(screenPos.X, screenPos.Y) - Vector2.new(mousePos.X, mousePos.Y)).Magnitude
+				if dist < shortest then
+					shortest = dist
+					closestPlayer = player
+				end
+			end
+		end
+	end
+
+	return closestPlayer
+end
+
+--------------------------------------------------
+-- AIM LOOP
+--------------------------------------------------
+RunService.RenderStepped:Connect(function()
+	fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+	if not aimEnabled then return end
+
+	local target = getClosestTarget()
+	if target and target.Character then
+		local part = target.Character:FindFirstChild(targetPartName)
+		if part then
+			local camCF = Camera.CFrame
+			local lookCF = CFrame.new(camCF.Position, part.Position)
+			Camera.CFrame = camCF:Lerp(lookCF, smoothness)
+		end
+	end
+end)
